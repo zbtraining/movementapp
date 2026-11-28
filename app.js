@@ -1,0 +1,309 @@
+// Revive Movement Score — stage 1: capture
+import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
+
+const $ = id => document.getElementById(id);
+const VERSION = 'capture-1.0';
+
+// ---------- settings (kept on this iPad) ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('rms.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('rms.' + k, JSON.stringify(v)); } catch {} }
+};
+const S = {
+  facing: store.get('facing', 'user'),   // 'user' = front camera (client sees themselves)
+  target: store.get('target', 0.55),     // nose-to-heel height as a fraction of frame height
+  tol: 0.15   // ±15% of the calibrated body size (≈ ±45 cm at 3 m); the tape marks do the fine work
+};
+
+// ---------- tempo protocol: 3 down, 1 hold, 2 up, 2 s reset ----------
+const REPS = 3, COUNTDOWN = 3000, DOWN = 3000, HOLD = 1000, UP = 2000, RESET = 2000;
+const REP_LEN = DOWN + HOLD + UP;
+function buildTimeline() {
+  const t = [];
+  t.push({ at: 0, say: 'Ready', big: '3' }, { at: 1000, beep: 1, big: '2' }, { at: 2000, beep: 1, big: '1' });
+  for (let r = 0; r < REPS; r++) {
+    const o = COUNTDOWN + r * (REP_LEN + RESET);
+    t.push({ at: o, say: 'Down', big: 'DOWN', phase: 'down', rep: r + 1 },
+      { at: o + 1000, beep: 1, big: '2' }, { at: o + 2000, beep: 1, big: '3' },
+      { at: o + DOWN, say: 'Hold', big: 'HOLD', phase: 'hold', rep: r + 1 },
+      { at: o + DOWN + HOLD, say: 'Up', big: 'UP', phase: 'up', rep: r + 1 },
+      { at: o + DOWN + HOLD + 1000, beep: 1, big: '2' },
+      { at: o + REP_LEN, say: r < REPS - 1 ? '' : 'Relax', big: r < REPS - 1 ? '' : '✓', phase: 'stand', rep: r + 1 });
+  }
+  const end = COUNTDOWN + REPS * REP_LEN + (REPS - 1) * RESET + 800;
+  t.push({ at: end, end: true });
+  return t;
+}
+
+// ---------- audio ----------
+let ac = null;
+function unlockAudio() {
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {}
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {}
+}
+function beep(freq = 880, ms = 120) {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.value = freq; g.gain.setValueAtTime(0.0001, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.4, ac.currentTime + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + ms / 1000);
+  o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + ms / 1000 + 0.02);
+}
+function say(text) {
+  if (!text) return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.volume = 1; speechSynthesis.speak(u); } catch { beep(660, 200); }
+}
+
+// ---------- pose tracker ----------
+let landmarker = null;
+async function loadTracker() {
+  const files = await FilesetResolver.forVisionTasks('./vendor/wasm');
+  const opts = d => ({ baseOptions: { modelAssetPath: './models/pose_landmarker_full.task', delegate: d }, runningMode: 'VIDEO', numPoses: 1,
+    minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
+  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); }
+  catch (e) { console.warn('GPU failed, using CPU', e); landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); }
+}
+
+// ---------- geometry helpers (normalized image coords, y down) ----------
+const vis = (p, v = 0.5) => p && p.visibility > v && p.x > 0.005 && p.x < 0.995 && p.y > 0.005 && p.y < 0.995;
+const avg = (...xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+function bodySize(lm) { return avg(lm[29].y, lm[30].y) - lm[0].y; }             // nose → heels
+function sideScore(lm) { return Math.abs(lm[11].x - lm[12].x) / Math.max(bodySize(lm), 1e-3); }
+function rightToCamera(lm) {
+  const r = avg(lm[12].visibility, lm[24].visibility, lm[26].visibility, lm[28].visibility);
+  const l = avg(lm[11].visibility, lm[23].visibility, lm[25].visibility, lm[27].visibility);
+  return r >= l - 0.05;
+}
+function armsUp(lm) { return lm[15].y < lm[0].y && lm[16].y < lm[0].y; }
+
+// Position check → { ok, msg }
+function checkPosition(lm, view) {
+  if (!lm) return { ok: false, msg: 'Step onto the foot marks' };
+  const need = view === 'front' ? [0, 11, 12, 23, 24, 27, 28, 29, 30, 31, 32] : [0, 12, 24, 26, 28, 30, 32];
+  if (!need.every(i => vis(lm[i]))) return { ok: false, msg: 'Whole body in view, please' };
+  const size = bodySize(lm), ss = sideScore(lm);
+  if (view === 'front' && ss < 0.12) return { ok: false, msg: 'Face the camera' };
+  if (view === 'side') {
+    if (ss > 0.08) return { ok: false, msg: 'Turn to your left' };
+    if (!rightToCamera(lm)) return { ok: false, msg: 'Turn around — right side to the camera' };
+  }
+  if (size > S.target * (1 + S.tol)) return { ok: false, msg: 'Step back to the marks' };
+  if (size < S.target * (1 - S.tol)) return { ok: false, msg: 'Step forward to the marks' };
+  const hx = avg(lm[23].x, lm[24].x);
+  if (hx < 0.3 || hx > 0.7) return { ok: false, msg: 'Move to the centre mark' };
+  const wristsOk = view === 'front' ? vis(lm[15], 0.3) && vis(lm[16], 0.3) && armsUp(lm) : vis(lm[16], 0.3) && lm[16].y < lm[0].y;
+  if (!wristsOk) return { ok: false, msg: 'Raise your arms into a V', almost: true };
+  return { ok: true, msg: 'Hold still…' };
+}
+
+// ---------- camera + main loop ----------
+const video = $('video'), ov = $('ov'), ctx = ov.getContext('2d');
+let stream = null, running = false, lastVT = -1, cur = null, curWorld = null;
+let onFrame = null; // per-frame hook used by the capture state machine
+
+async function openCamera() {
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+    video: { facingMode: S.facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+  video.srcObject = stream; await video.play();
+  const m = S.facing === 'user'; video.classList.toggle('mirror', m); ov.classList.toggle('mirror', m);
+}
+function closeCamera() { running = false; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+
+function fitOverlay() {
+  const r = video.getBoundingClientRect();
+  if (ov.width !== video.videoWidth) { ov.width = video.videoWidth; ov.height = video.videoHeight; }
+  ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px';
+}
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
+function draw(lm, good) {
+  fitOverlay(); ctx.clearRect(0, 0, ov.width, ov.height);
+  if (!lm) return;
+  const W = ov.width, H = ov.height, lw = Math.max(3, W / 220);
+  ctx.lineWidth = lw; ctx.strokeStyle = good ? '#2bd673' : '#ffd23f'; ctx.fillStyle = '#fff';
+  for (const [a, b] of BONES) { if (lm[a].visibility < .3 || lm[b].visibility < .3) continue;
+    ctx.beginPath(); ctx.moveTo(lm[a].x * W, lm[a].y * H); ctx.lineTo(lm[b].x * W, lm[b].y * H); ctx.stroke(); }
+  for (let i = 11; i < 33; i++) if (lm[i].visibility > .3) { ctx.beginPath(); ctx.arc(lm[i].x * W, lm[i].y * H, lw * 1.3, 0, 7); ctx.fill(); }
+}
+
+function loop() {
+  if (!running) return;
+  if (video.readyState >= 2 && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    const ts = performance.now();
+    try {
+      landmarker.detectForVideo(video, ts, res => {
+        cur = res.landmarks && res.landmarks[0] ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })) : null;
+        curWorld = res.worldLandmarks && res.worldLandmarks[0] ? res.worldLandmarks[0].map(p => [p.x, p.y, p.z]) : null;
+      });
+    } catch (e) { console.warn(e); }
+    if (onFrame) onFrame(ts);
+  }
+  requestAnimationFrame(loop);
+}
+
+// ---------- capture state machine ----------
+const VIEWS = { front: 'Front view', side: 'Right side view' };
+let session = null;
+const ui = {
+  msg(t, good) { $('msg').textContent = t; $('msg').classList.toggle('good', !!good); $('msg').style.display = t ? '' : 'none'; },
+  big(t) { $('big').textContent = t || ''; },
+  rep(t) { $('repl').textContent = t || ''; },
+  rec(on) { $('rec').classList.toggle('on', on); }
+};
+
+function pickMime() {
+  for (const m of ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'])
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+
+function captureView(view) {
+  return new Promise((resolve, reject) => {
+    $('viewlbl').textContent = VIEWS[view];
+    $('sub').textContent = view === 'front' ? 'Face the camera on the foot marks' : 'Turn to your left — right side to the camera';
+    ui.big(''); ui.rep(''); ui.rec(false);
+    say(view === 'front' ? 'Face the camera and raise your arms into a V' : 'Turn to your left, and raise your arms into a V');
+    let okSince = 0, phase = 'position', rec = null, chunks = [], t0 = 0, tl = null, ti = 0, frames = [], markers = [], curPhase = 'countdown', curRep = 0;
+    session.cancel = () => { onFrame = null; if (rec && rec.state !== 'inactive') rec.stop(); reject(new Error('cancel')); };
+
+    onFrame = (ts) => {
+      const lm = cur;
+      if (phase === 'position') {
+        const c = checkPosition(lm, view);
+        draw(lm, c.ok); ui.msg(c.msg, c.ok);
+        if (c.ok) { okSince = okSince || ts; if (ts - okSince > 1500) start(ts); } else okSince = 0;
+        return;
+      }
+      // recording phase
+      draw(lm, true);
+      const t = ts - t0;
+      frames.push([Math.round(t), lm ? lm.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4), +p.visibility.toFixed(3)]) : null,
+        curWorld ? curWorld.map(p => p.map(v => +v.toFixed(4))) : null]);
+      while (ti < tl.length && t >= tl[ti].at) {
+        const e = tl[ti++];
+        if (e.end) { finish(); return; }
+        if (e.say) say(e.say); else if (e.beep) beep();
+        if (e.big !== undefined) ui.big(e.big);
+        if (e.phase) { curPhase = e.phase; curRep = e.rep; markers.push({ t: Math.round(e.at), rep: e.rep, phase: e.phase });
+          ui.rep(e.phase === 'stand' ? '' : `Rep ${e.rep} of ${REPS}`); }
+      }
+    };
+
+    function start(ts) {
+      phase = 'recording'; ui.msg(''); ui.rec(true);
+      const mime = pickMime();
+      try { rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6e6 } : undefined); }
+      catch { rec = new MediaRecorder(stream); }
+      rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+      rec.start(500);
+      t0 = ts; tl = buildTimeline(); ti = 0;
+    }
+    function finish() {
+      onFrame = null; ui.rec(false); ui.big(''); ui.rep('');
+      rec.onstop = () => {
+        const blob = new Blob(chunks, { type: rec.mimeType || 'video/mp4' });
+        resolve({ view, blob, mime: blob.type, frames, markers,
+          size: { w: video.videoWidth, h: video.videoHeight }, protocol: { REPS, COUNTDOWN, DOWN, HOLD, UP, RESET } });
+      };
+      rec.stop();
+    }
+  });
+}
+
+async function runCapture(views) {
+  show('cap'); ui.msg('Starting camera…');
+  try { await openCamera(); } catch (e) { ui.msg('Camera blocked — allow camera access in Safari settings'); return; }
+  running = true; requestAnimationFrame(loop);
+  try {
+    for (const v of views) {
+      session.views[v] = await captureView(v);
+      if (v === 'front' && views.includes('side')) { ui.msg('Great. Now turn to your left', true); say('Great. Now turn to your left'); await wait(2500); }
+    }
+  } catch (e) { closeCamera(); if (e.message === 'cancel') { show(session.views.front || session.views.side ? 'review' : 'home'); if (session.views.front || session.views.side) renderReview(); } return; }
+  closeCamera(); say('All done'); renderReview(); show('review');
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- review + export ----------
+function quality(v) {
+  if (!v) return '';
+  const f = v.frames, dur = f.length ? f[f.length - 1][0] / 1000 : 0, tracked = f.filter(x => x[1]).length;
+  const fps = dur ? f.length / dur : 0, pct = f.length ? tracked / f.length * 100 : 0;
+  const row = (k, val, ok) => `<div class="stat"><span>${k}</span><b class="${ok ? 'ok' : 'bad'}">${val}</b></div>`;
+  return row('Body tracked', pct.toFixed(0) + '% of frames', pct > 95) + row('Tracking speed', fps.toFixed(0) + ' fps', fps >= 20) + row('Length', dur.toFixed(1) + ' s', dur > 20);
+}
+const urls = [];
+function renderReview() {
+  urls.forEach(u => URL.revokeObjectURL(u)); urls.length = 0;
+  $('revTitle').textContent = session.client || 'Capture complete';
+  $('revSub').textContent = new Date(session.date).toLocaleString();
+  for (const [k, el, q] of [['front', 'vFront', 'qFront'], ['side', 'vSide', 'qSide']]) {
+    const v = session.views[k];
+    if (v) { const u = URL.createObjectURL(v.blob); urls.push(u); $(el).src = u; } else $(el).removeAttribute('src');
+    $(q).innerHTML = v ? quality(v) : '<p class="mute">Not captured yet.</p>';
+  }
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+function exportCapture() {
+  const slug = (session.client || 'client').trim().replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  const stamp = session.date.slice(0, 16).replace(/[:T]/g, '-');
+  const data = { app: VERSION, client: session.client, date: session.date, settings: { facing: S.facing, target: S.target },
+    device: navigator.userAgent, views: {} };
+  for (const [k, v] of Object.entries(session.views)) if (v) {
+    const { blob, ...rest } = v; data.views[k] = rest;
+    download(v.blob, `${slug}_${stamp}_${k}.${v.mime.includes('mp4') ? 'mp4' : 'webm'}`);
+  }
+  download(new Blob([JSON.stringify(data)], { type: 'application/json' }), `${slug}_${stamp}_landmarks.json`);
+}
+
+// ---------- calibration: set the standard distance from a person on the marks ----------
+async function calibrate() {
+  unlockAudio(); show('cap'); $('viewlbl').textContent = 'Set standard distance'; $('sub').textContent = 'Stand on the foot marks, arms down, face the camera';
+  ui.big(''); ui.rep('');
+  try { await openCamera(); } catch { ui.msg('Camera blocked'); return; }
+  running = true; requestAnimationFrame(loop);
+  const sizes = [];
+  await new Promise((resolve, reject) => {
+    session = { cancel: () => { onFrame = null; reject(new Error('cancel')); } };
+    onFrame = () => {
+      const lm = cur, okBody = lm && [0, 27, 28, 29, 30].every(i => vis(lm[i])) && sideScore(lm) > 0.12;
+      draw(lm, okBody);
+      if (!okBody) { ui.msg('Whole body in view, facing the camera'); sizes.length = 0; return; }
+      sizes.push(bodySize(lm)); ui.msg(`Hold still… ${Math.min(100, Math.round(sizes.length / 60 * 100))}%`, true);
+      if (sizes.length >= 60) { onFrame = null; resolve(); }
+    };
+  }).catch(() => {});
+  closeCamera();
+  if (sizes.length >= 60) {
+    sizes.sort((a, b) => a - b); S.target = +sizes[30].toFixed(3); store.set('target', S.target);
+    say('Standard distance saved');
+  }
+  renderSettings(); show('home');
+}
+
+// ---------- screens + wiring ----------
+function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
+function renderSettings() {
+  $('camBtn').textContent = S.facing === 'user' ? 'Front (client sees screen)' : 'Back';
+  $('calTxt').textContent = `· body fills ${(S.target * 100).toFixed(0)}% of frame height`;
+}
+$('client').addEventListener('input', () => { $('startBtn').disabled = !landmarker || !$('client').value.trim(); });
+$('startBtn').onclick = () => { unlockAudio(); session = { client: $('client').value.trim(), date: new Date().toISOString(), views: {} }; runCapture(['front', 'side']); };
+$('redoFront').onclick = () => { unlockAudio(); runCapture(['front']); };
+$('redoSide').onclick = () => { unlockAudio(); runCapture(['side']); };
+$('cancelBtn').onclick = () => { onFrame = null; if (session && session.cancel) session.cancel(); else { closeCamera(); show('home'); } };
+$('exportBtn').onclick = exportCapture;
+$('newBtn').onclick = () => { session = null; $('client').value = ''; $('startBtn').disabled = true; show('home'); };
+$('camBtn').onclick = () => { S.facing = S.facing === 'user' ? 'environment' : 'user'; store.set('facing', S.facing); renderSettings(); };
+$('calBtn').onclick = () => { if (landmarker) calibrate(); };
+renderSettings();
+
+loadTracker().then(() => {
+  $('load').textContent = 'Tracker ready.'; $('startBtn').disabled = !$('client').value.trim();
+}).catch(e => { $('load').textContent = 'Could not load the tracker: ' + e.message; console.error(e); });
+
+// test hook (used only by automated checks)
+window.__rms = { S, get session() { return session; }, checkPosition };
