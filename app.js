@@ -2,7 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.3';
+const VERSION = 'capture-1.4';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -57,12 +57,29 @@ function say(text) {
 // ---------- pose tracker ----------
 let landmarker = null, delegateUsed = '';
 S.model = store.get('model', 'lite');   // 'lite' = fast live tracking; 'full' = more accurate, heavier
-async function loadTracker() {
-  const files = await FilesetResolver.forVisionTasks('./vendor/wasm');
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+S.delegate = store.get('delegate', 'auto');   // auto = CPU on iPad/iPhone (Safari's GPU path freezes), GPU elsewhere
+let files = null, switching = false, errCount = 0, lastErr = '', sameCount = 0, prevKey = '';
+async function createTracker(d) {
   const opts = d => ({ baseOptions: { modelAssetPath: `./models/pose_landmarker_${S.model}.task`, delegate: d }, runningMode: 'VIDEO', numPoses: 1,
     minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
-  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); delegateUsed = 'GPU'; }
-  catch (e) { console.warn('GPU failed, using CPU', e); landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); delegateUsed = 'CPU'; }
+  if (d === 'GPU') {
+    try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); delegateUsed = 'GPU'; return; }
+    catch (e) { console.warn('GPU failed, using CPU', e); }
+  }
+  landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); delegateUsed = 'CPU';
+}
+async function loadTracker() {
+  files = await FilesetResolver.forVisionTasks('./vendor/wasm');
+  const want = S.delegate === 'auto' ? (IS_IOS ? 'CPU' : 'GPU') : S.delegate;
+  await createTracker(want);
+}
+// if the GPU path errors or freezes mid-test, rebuild the tracker on CPU without stopping the test
+async function fallbackToCPU(reason) {
+  if (switching || delegateUsed === 'CPU') return;
+  switching = true; lastErr = 'switched to CPU: ' + reason;
+  try { const old = landmarker; landmarker = null; try { old.close(); } catch {} await createTracker('CPU'); }
+  finally { switching = false; errCount = 0; sameCount = 0; }
 }
 
 // ---------- geometry helpers (normalized image coords, y down) ----------
@@ -132,19 +149,28 @@ const small = document.createElement('canvas'), sctx = small.getContext('2d');
 let fpsT = [], fpsShown = 0;
 function processFrame() {
   const ts = performance.now(); lastProc = ts;
+  if (!landmarker || switching) { if (onFrame) onFrame(ts); return; }
   // feed the tracker a small copy of the frame (max 640 px): same landmarks, far less work
   const k = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
   const w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
   if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
   sctx.drawImage(video, 0, 0, w, h);
   fpsT.push(ts); while (fpsT.length && ts - fpsT[0] > 1000) fpsT.shift();
-  if (ts - fpsShown > 500) { fpsShown = ts; $('fps').textContent = `${fpsT.length} fps · ${S.model} · ${delegateUsed}`; }
+  if (ts - fpsShown > 500) { fpsShown = ts; $('fps').textContent = `${fpsT.length} fps · ${S.model} · ${delegateUsed}${lastErr ? ' · ' + lastErr : ''}`; }
   try {
     landmarker.detectForVideo(small, ts, res => {
       cur = res.landmarks && res.landmarks[0] ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })) : null;
       curWorld = res.worldLandmarks && res.worldLandmarks[0] ? res.worldLandmarks[0].map(p => [p.x, p.y, p.z]) : null;
     });
-  } catch (e) { console.warn(e); }
+    errCount = 0;
+    // frozen-result check: identical landmarks for ~1.5 s while the camera keeps running
+    const key = cur ? cur[0].x.toFixed(5) + cur[0].y.toFixed(5) + cur[24].y.toFixed(5) : '';
+    sameCount = key && key === prevKey ? sameCount + 1 : 0; prevKey = key;
+    if (sameCount > 45 && delegateUsed === 'GPU') fallbackToCPU('frozen results');
+  } catch (e) {
+    console.warn(e); errCount++; lastErr = String(e && e.message || e).slice(0, 60);
+    if (errCount >= 3 && delegateUsed === 'GPU') fallbackToCPU('errors');
+  }
   if (onFrame) onFrame(ts);
 }
 // Track each new camera frame exactly once (requestVideoFrameCallback where supported, e.g. iPad Safari 15.4+)
@@ -329,6 +355,7 @@ async function calibrate() {
 function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
 function renderSettings() {
   $('camBtn').textContent = S.facing === 'user' ? 'Front (client sees screen)' : 'Back';
+  $('delBtn').textContent = S.delegate === 'auto' ? `Auto (${IS_IOS ? 'CPU' : 'GPU'})` : S.delegate;
   $('modelBtn').textContent = S.model === 'lite' ? 'Fast (lite)' : 'Accurate (full)';
   $('calTxt').textContent = `· body fills ${(S.target * 100).toFixed(0)}% of frame height`;
 }
@@ -340,6 +367,7 @@ $('cancelBtn').onclick = () => { onFrame = null; if (session && session.cancel) 
 $('exportBtn').onclick = exportCapture;
 $('newBtn').onclick = () => { session = null; $('client').value = ''; $('startBtn').disabled = true; show('home'); };
 $('camBtn').onclick = () => { S.facing = S.facing === 'user' ? 'environment' : 'user'; store.set('facing', S.facing); renderSettings(); };
+$('delBtn').onclick = () => { S.delegate = { auto: 'GPU', GPU: 'CPU', CPU: 'auto' }[S.delegate]; store.set('delegate', S.delegate); location.reload(); };
 $('modelBtn').onclick = () => { S.model = S.model === 'lite' ? 'full' : 'lite'; store.set('model', S.model); location.reload(); };
 $('calBtn').onclick = () => { if (landmarker) calibrate(); };
 renderSettings();
