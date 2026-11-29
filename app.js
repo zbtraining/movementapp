@@ -2,7 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.0';
+const VERSION = 'capture-1.1';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -125,20 +125,30 @@ function draw(lm, good) {
   for (let i = 11; i < 33; i++) if (lm[i].visibility > .3) { ctx.beginPath(); ctx.arc(lm[i].x * W, lm[i].y * H, lw * 1.3, 0, 7); ctx.fill(); }
 }
 
+function processFrame() {
+  const ts = performance.now();
+  try {
+    landmarker.detectForVideo(video, ts, res => {
+      cur = res.landmarks && res.landmarks[0] ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })) : null;
+      curWorld = res.worldLandmarks && res.worldLandmarks[0] ? res.worldLandmarks[0].map(p => [p.x, p.y, p.z]) : null;
+    });
+  } catch (e) { console.warn(e); }
+  if (onFrame) onFrame(ts);
+}
+// Track each new camera frame exactly once (requestVideoFrameCallback where supported, e.g. iPad Safari 15.4+)
+const HAS_RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 function loop() {
   if (!running) return;
-  if (video.readyState >= 2 && video.currentTime !== lastVT) {
-    lastVT = video.currentTime;
-    const ts = performance.now();
-    try {
-      landmarker.detectForVideo(video, ts, res => {
-        cur = res.landmarks && res.landmarks[0] ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })) : null;
-        curWorld = res.worldLandmarks && res.worldLandmarks[0] ? res.worldLandmarks[0].map(p => [p.x, p.y, p.z]) : null;
-      });
-    } catch (e) { console.warn(e); }
-    if (onFrame) onFrame(ts);
+  if (HAS_RVFC) {
+    video.requestVideoFrameCallback((now, meta) => {
+      if (!running) return;
+      if (meta.mediaTime !== lastVT) { lastVT = meta.mediaTime; processFrame(); }
+      loop();
+    });
+  } else {
+    if (video.readyState >= 2 && video.currentTime !== lastVT) { lastVT = video.currentTime; processFrame(); }
+    requestAnimationFrame(loop);
   }
-  requestAnimationFrame(loop);
 }
 
 // ---------- capture state machine ----------
@@ -213,7 +223,7 @@ function captureView(view) {
 async function runCapture(views) {
   show('cap'); ui.msg('Starting camera…');
   try { await openCamera(); } catch (e) { ui.msg('Camera blocked — allow camera access in Safari settings'); return; }
-  running = true; requestAnimationFrame(loop);
+  running = true; lastVT = -1; loop();
   try {
     for (const v of views) {
       session.views[v] = await captureView(v);
@@ -264,7 +274,7 @@ async function calibrate() {
   unlockAudio(); show('cap'); $('viewlbl').textContent = 'Set standard distance'; $('sub').textContent = 'Stand on the foot marks, arms down, face the camera';
   ui.big(''); ui.rep('');
   try { await openCamera(); } catch { ui.msg('Camera blocked'); return; }
-  running = true; requestAnimationFrame(loop);
+  running = true; lastVT = -1; loop();
   const sizes = [];
   await new Promise((resolve, reject) => {
     session = { cancel: () => { onFrame = null; reject(new Error('cancel')); } };
