@@ -12,6 +12,7 @@ iPad web app for Revive Fitness & Lifestyle (Calgary). It runs an overhead squat
 - `app.js`: camera, pose tracking (MediaPipe Tasks Vision), capture state machine, tempo voice count, review/report rendering, export, settings, diagnostics.
 - `scoring.js`: pure scoring engine (rubric v1.2). No DOM. Runs in Node for tests.
 - `RUBRIC.md`: the scoring rules, agreed with Zorig. Change only with his sign-off, and log changes there.
+- `fonts/` (self-hosted Playfair Display, DM Sans, Anton, Pinyon Script) and `brand/revive-mark.png` (the Revive Y mark, from the brand vision deck).
 - `vendor/`: `@mediapipe/tasks-vision` 1.2.3 bundle and wasm (self-hosted). `models/`: pose_landmarker lite and full.
 
 ## Protocol (agreed)
@@ -40,5 +41,5 @@ iPad web app for Revive Fitness & Lifestyle (Calgary). It runs an overhead squat
 
 ## Roadmap
 - Stage 3: save clients on the iPad, with history and a re-test before/after comparison (e.g. Week 0 → Week 6).
-- Visual polish / Revive branding (requested Nov 28, 2026).
+- Branding done (v2.1, Nov 28, 2026) from the Revive Brand Vision deck: deep greens lead (Forest #152411, Country #002913, Club #21301B), Mist/Pale Sage neutrals, Sage #69866A and Sand #F9E4C6 accents; Playfair Display headlines with one italic word, DM Sans Light body, Anton for big numbers, Pinyon Script for the signature line; lowercase headlines; tracked small caps eyebrows.
 - Tune stability thresholds with real clients. Confirm shift direction with Zorig.

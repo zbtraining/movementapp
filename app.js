@@ -3,7 +3,7 @@ import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 import { scoreAssessment } from './scoring.js';
 
 const $ = id => document.getElementById(id);
-const VERSION = '2.0';
+const VERSION = '2.1';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -140,7 +140,7 @@ function draw(lm, good) {
   fitOverlay(); ctx.clearRect(0, 0, ov.width, ov.height);
   if (!lm) return;
   const W = ov.width, H = ov.height, lw = Math.max(3, W / 220);
-  ctx.lineWidth = lw; ctx.strokeStyle = good ? '#2bd673' : '#ffd23f'; ctx.fillStyle = '#fff';
+  ctx.lineWidth = lw; ctx.strokeStyle = good ? '#F9E4C6' : 'rgba(216,224,216,.85)'; ctx.fillStyle = good ? '#F9E4C6' : '#ECECEE';
   for (const [a, b] of BONES) { if (lm[a].visibility < .3 || lm[b].visibility < .3) continue;
     ctx.beginPath(); ctx.moveTo(lm[a].x * W, lm[a].y * H); ctx.lineTo(lm[b].x * W, lm[b].y * H); ctx.stroke(); }
   for (let i = 11; i < 33; i++) if (lm[i].visibility > .3) { ctx.beginPath(); ctx.arc(lm[i].x * W, lm[i].y * H, lw * 1.3, 0, 7); ctx.fill(); }
@@ -305,7 +305,7 @@ const urls = [];
 function renderReview() {
   urls.forEach(u => URL.revokeObjectURL(u)); urls.length = 0;
   $('revTitle').textContent = session.client || 'Capture complete';
-  $('revSub').textContent = new Date(session.date).toLocaleString();
+  $('revSub').textContent = 'Movement assessment · ' + new Date(session.date).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   for (const [k, el, q] of [['front', 'vFront', 'qFront'], ['side', 'vSide', 'qSide']]) {
     const v = session.views[k];
     if (v) { const u = URL.createObjectURL(v.blob); urls.push(u); $(el).src = u; } else $(el).removeAttribute('src');
@@ -316,8 +316,8 @@ function renderReview() {
 
 // ---------- client-facing report ----------
 const esc = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const COL = { good: '#1f9d55', work: '#e0a526', focus: '#d64545' };
-function rating(n) { return n >= 85 ? 'Moving well' : n >= 70 ? 'Solid base, room to improve' : n >= 50 ? 'Clear areas to work on' : 'Lots of room to gain'; }
+const COL = { good: '#9DBB98', work: '#E9C58F', focus: '#D98B6F' };
+function rating(n) { return n >= 85 ? 'moving <em>well.</em>' : n >= 70 ? 'a solid base, <em>room to grow.</em>' : n >= 50 ? 'clear areas <em>to work on.</em>' : 'plenty of room <em>to gain.</em>'; }
 function renderReport() {
   const ok = session.views.front && session.views.side;
   for (const id of ['report', 'report2', 'detailsBox']) $(id).style.display = ok ? '' : 'none';
@@ -329,11 +329,11 @@ function renderReport() {
     $('scoreNum').textContent = '–'; $('rating').textContent = `Couldn't find the squats in the ${!r.reps.front ? 'front' : 'side'} view — please redo it.`;
     $('cats').innerHTML = ''; $('report2').style.display = 'none'; $('detailsBox').style.display = 'none'; return;
   }
-  $('scoreNum').textContent = r.total; $('rating').textContent = rating(r.total);
-  const C = 2 * Math.PI * 52, ring = $('ringVal');
+  $('scoreNum').textContent = r.total; $('rating').innerHTML = rating(r.total);
+  const C = 2 * Math.PI * 54, ring = $('ringVal');
   ring.style.strokeDasharray = C; ring.style.strokeDashoffset = C; requestAnimationFrame(() => requestAnimationFrame(() => ring.style.strokeDashoffset = C * (1 - r.total / 100)));
   $('cats').innerHTML = ['Mobility', 'Stability', 'Posture', 'Symmetry'].map(k => { const c = r.cats[k];
-    return `<div class="cat"><div class="top"><span>${k}</span><span>${c.pts.toFixed(0)} / ${c.max}</span></div><div class="bar"><i style="width:${(c.pts / c.max * 100).toFixed(1)}%"></i></div></div>`; }).join('');
+    return `<div class="cat"><div class="top"><span>${k.toLowerCase()}</span><span>${c.pts.toFixed(0)} / ${c.max}</span></div><div class="bar"><i style="width:${(c.pts / c.max * 100).toFixed(1)}%"></i></div></div>`; }).join('');
   $('bodymap').innerHTML = bodyMap(r);
   $('focusList').innerHTML = r.focus.length ? r.focus.map(f => `<li>${esc(f.text)}</li>`).join('') : '<li>No major issues found — keep moving like this.</li>';
   let lastCat = '';
@@ -346,15 +346,17 @@ function renderReport() {
 function bodyMap(r) {
   const st = k => COL[(r.regions[k] || {}).status || 'good'];
   const kL = COL[r.kneeSide.L], kR = COL[r.kneeSide.R];
-  const P = { head: [100, 38], shR: [76, 80], shL: [124, 80], hdR: [44, 16], hdL: [156, 16], core: [100, 116], hipR: [86, 156], hipL: [114, 156], knR: [80, 212], knL: [120, 212], anR: [82, 266], anL: [118, 266] };
+  const P = { shR: [80, 82], shL: [128, 82], hdR: [46, 14], hdL: [162, 14], core: [104, 118], hipR: [90, 158], hipL: [118, 158], knR: [84, 214], knL: [124, 214], anR: [86, 270], anL: [122, 270] };
   const line = (a, b) => `<line x1="${P[a][0]}" y1="${P[a][1]}" x2="${P[b][0]}" y2="${P[b][1]}"/>`;
-  const dot = (p, c, rad = 9) => `<circle cx="${P[p][0]}" cy="${P[p][1]}" r="${rad}" fill="${c}" stroke="#fff" stroke-width="3"/>`;
-  return `<g stroke="#b9b4aa" stroke-width="9" stroke-linecap="round" fill="none">${line('shR', 'hdR')}${line('shL', 'hdL')}${line('shR', 'shL')}${line('shR', 'hipR')}${line('shL', 'hipL')}${line('hipR', 'hipL')}${line('hipR', 'knR')}${line('knR', 'anR')}${line('hipL', 'knL')}${line('knL', 'anL')}</g>
-    <circle cx="100" cy="40" r="17" fill="#b9b4aa"/>
-    ${dot('shR', st('shoulders'))}${dot('shL', st('shoulders'))}${dot('core', st('core'), 12)}${dot('hipR', st('hips'))}${dot('hipL', st('hips'))}${dot('knR', kR)}${dot('knL', kL)}${dot('anR', st('ankles'))}${dot('anL', st('ankles'))}
-    <g font-size="11" fill="#5d636b" font-family="inherit"><text x="20" y="286">R</text><text x="174" y="286">L</text>
-    <text x="146" y="96">Shoulders</text><text x="150" y="120">Core</text><text x="150" y="160">Hips</text><text x="150" y="216">Knees</text><text x="150" y="270">Ankles</text></g>`;
+  const dot = (p, c, rad = 8) => `<circle cx="${P[p][0]}" cy="${P[p][1]}" r="${rad + 7}" fill="${c}" opacity=".18"/><circle cx="${P[p][0]}" cy="${P[p][1]}" r="${rad}" fill="${c}"/>`;
+  const lab = (y, t) => `<line x1="168" y1="${y}" x2="178" y2="${y}" stroke="rgba(236,236,238,.25)"/><text x="182" y="${y + 4}">${t}</text>`;
+  return `<g stroke="rgba(236,236,238,.16)" stroke-width="10" stroke-linecap="round" fill="none">${line('shR', 'hdR')}${line('shL', 'hdL')}${line('shR', 'shL')}${line('shR', 'hipR')}${line('shL', 'hipL')}${line('hipR', 'hipL')}${line('hipR', 'knR')}${line('knR', 'anR')}${line('hipL', 'knL')}${line('knL', 'anL')}</g>
+    <circle cx="104" cy="42" r="17" fill="rgba(236,236,238,.16)"/>
+    ${dot('shR', st('shoulders'))}${dot('shL', st('shoulders'))}${dot('core', st('core'), 10)}${dot('hipR', st('hips'))}${dot('hipL', st('hips'))}${dot('knR', kR)}${dot('knL', kL)}${dot('anR', st('ankles'))}${dot('anL', st('ankles'))}
+    <g font-size="10.5" fill="rgba(236,236,238,.7)" font-family="DM Sans, sans-serif" letter-spacing=".04em">${lab(82, 'Shoulders')}${lab(118, 'Core')}${lab(158, 'Hips')}${lab(214, 'Knees')}${lab(270, 'Ankles')}
+    <text x="84" y="294" text-anchor="middle" fill="rgba(216,224,216,.5)">R</text><text x="122" y="294" text-anchor="middle" fill="rgba(216,224,216,.5)">L</text></g>`;
 }
+
 function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -450,7 +452,7 @@ window.addEventListener('unhandledrejection', e => reportError('Promise: ' + (e.
 // ---------- screens + wiring ----------
 function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
 function renderSettings() {
-  $('camBtn').textContent = S.facing === 'user' ? 'Front (client sees screen)' : 'Back';
+  $('camBtn').textContent = S.facing === 'user' ? 'Front · client sees screen' : 'Back';
   const st = store.get('speedtest', ''), le = store.get('lastErr', '');
   $('diag').style.display = st || le ? '' : 'none';
   $('diagTxt').textContent = [st, le ? 'Last error: ' + le : ''].filter(Boolean).join('\n\n');
@@ -474,7 +476,7 @@ $('calBtn').onclick = () => { if (landmarker) calibrate(); };
 renderSettings();
 
 loadTracker().then(() => {
-  $('load').textContent = `Tracker ready (${S.model} model, ${delegateUsed}).`; $('startBtn').disabled = !$('client').value.trim();
+  $('load').textContent = `Ready · ${S.model} model · ${delegateUsed}`; $('startBtn').disabled = !$('client').value.trim();
 }).catch(e => { $('load').textContent = 'Could not load the tracker: ' + e.message; console.error(e); });
 
 // test hook (used only by automated checks)

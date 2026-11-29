@@ -6,111 +6,188 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Movement Score">
+<meta name="theme-color" content="#152411">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/playfair-display-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/dm-sans-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
 <title>Revive Movement Score</title>
 <style>
-:root{--bg:#f4f2ee;--ink:#15171a;--mute:#5d636b;--line:#d9d5cd;--accent:#0b5d63;--ok:#1f9d55;--bad:#d64545;--card:#fff}
+/*
+  VOICE   Revive brand: composed, knowledgeable, warm. Lowercase headlines, one italic word.
+  IDEA    The studio's "second home": calm deep-green rooms, sand light, quiet type.
+  PICTURE The score ring + body map are the hero of the report.
+  COLOUR  Forest #152411 / Country #002913 / Club #21301B (60%) · Mist, Pale Sage (30%) · Sage #69866A, Sand #F9E4C6 (10%)
+  TYPE    Playfair Display (headlines, one italic word) · DM Sans Light (body, labels) · Anton (big numbers) · Pinyon Script (signature line)
+*/
+@font-face{font-family:"Playfair Display";src:url(fonts/playfair-display-latin-400-normal.woff2) format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Playfair Display";src:url(fonts/playfair-display-latin-400-italic.woff2) format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face{font-family:"DM Sans";src:url(fonts/dm-sans-latin-300-normal.woff2) format("woff2");font-weight:300;font-display:swap}
+@font-face{font-family:"DM Sans";src:url(fonts/dm-sans-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"DM Sans";src:url(fonts/dm-sans-latin-500-normal.woff2) format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"Anton";src:url(fonts/anton-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"Pinyon Script";src:url(fonts/pinyon-script-latin-400-normal.woff2) format("woff2");font-display:swap}
+
+:root{
+  --forest:#152411;--country:#002913;--club:#21301B;--mist:#ECECEE;--white:#fff;--palesage:#D8E0D8;--sage:#69866A;--sand:#F9E4C6;
+  --line:rgba(236,236,238,.12);--line2:rgba(236,236,238,.22);--text:#ECECEE;--soft:rgba(236,236,238,.72);--mute:rgba(216,224,216,.55);
+  --good:#9DBB98;--work:#E9C58F;--focus:#D98B6F;
+  --serif:"Playfair Display",Georgia,serif;--sans:"DM Sans",-apple-system,"Helvetica Neue",sans-serif;--display:"Anton",Impact,sans-serif;--script:"Pinyon Script",cursive;
+  color-scheme:dark
+}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
-button{font:inherit;border:0;border-radius:14px;padding:14px 22px;min-height:52px;cursor:pointer;background:var(--accent);color:#fff;font-weight:600}
-button.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}
-button:disabled{opacity:.45}
-input{font:inherit;font-size:18px;padding:14px 16px;border:1.5px solid var(--line);border-radius:12px;width:100%;background:#fff;color:var(--ink)}
-.screen{display:none;min-height:100%;padding:max(env(safe-area-inset-top),24px) 28px max(env(safe-area-inset-bottom),24px)}
+html,body{margin:0;min-height:100%;background:var(--forest);color:var(--text);font:300 17px/1.6 var(--sans);-webkit-text-size-adjust:100%;-webkit-font-smoothing:antialiased}
+em{font-style:italic}
+button{font:500 16px/1 var(--sans);letter-spacing:.02em;border:0;border-radius:999px;padding:16px 26px;min-height:54px;cursor:pointer;background:var(--sand);color:var(--forest);transition:transform .15s,opacity .15s}
+button:active{transform:scale(.98)}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line2)}
+button.chip{min-height:40px;padding:8px 16px;font-size:14px;background:transparent;color:var(--sand);border:1px solid rgba(249,228,198,.35)}
+button:disabled{opacity:.35}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--sand);outline-offset:3px}
+input{font:300 19px/1.3 var(--sans);padding:16px 18px;border:1px solid var(--line2);border-radius:4px;width:100%;background:rgba(0,0,0,.18);color:var(--white)}
+input::placeholder{color:var(--mute)}
+
+.screen{display:none;min-height:100vh;padding:max(env(safe-area-inset-top),28px) 32px max(env(safe-area-inset-bottom),32px)}
 .screen.on{display:block}
-.wrap{max-width:720px;margin:0 auto}
-h1{font-size:40px;line-height:1.05;margin:24px 0 8px;letter-spacing:-.02em}
-h2{font-size:24px;margin:28px 0 10px}
+.wrap{max-width:780px;margin:0 auto}
+.brandbar{display:flex;align-items:center;gap:12px}
+.brandbar img{height:26px}
+.brandbar span{font:400 12px/1 var(--sans);letter-spacing:.42em;color:var(--sand)}
+.eyebrow{font:400 11.5px/1.4 var(--sans);letter-spacing:.32em;text-transform:uppercase;color:var(--sage)}
+.script{font-family:var(--script);color:var(--sand);font-size:34px;line-height:1;margin:0}
+h1{font:400 clamp(44px,7vw,68px)/1.02 var(--serif);letter-spacing:-.015em;margin:10px 0 14px;color:var(--white)}
+h1 em,h2 em,.rating em{color:var(--sand)}
+h2{font:400 28px/1.15 var(--serif);margin:0 0 14px;color:var(--white)}
+.lead{color:var(--soft);font-size:18px;max-width:560px;margin:0}
 .mute{color:var(--mute)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px;margin:18px 0}
+.panel{background:var(--club);border:1px solid var(--line);border-radius:6px;padding:28px;margin:18px 0}
 .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-.row>button{flex:1 1 200px}
-label{display:block;font-weight:600;margin-bottom:8px}
-ol.steps{padding-left:22px;margin:8px 0}ol.steps li{margin:6px 0}
-#load{font-size:15px;margin-top:10px}
+.row>button{flex:1 1 220px}
+label{display:block;margin-bottom:10px}
+.hr{height:1px;background:var(--line);margin:26px 0}
+ol.steps{list-style:none;counter-reset:s;padding:0;margin:4px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px}
+ol.steps li{counter-increment:s;border-top:1px solid var(--line2);padding-top:12px;color:var(--soft);font-size:15px;line-height:1.5}
+ol.steps li::before{content:counter(s,lower-roman) ".";display:block;font:italic 400 18px/1 var(--serif);color:var(--sand);margin-bottom:8px}
+#load{font-size:14px;margin-top:14px;color:var(--mute)}
+.stat{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:12px 0;font-size:15px;color:var(--soft)}
+.stat:first-of-type{border-top:0}
+.stat b{font-weight:500}.stat b.bad{color:var(--focus)}.stat b.ok{color:var(--good)}
+.foot{text-align:center;margin:44px 0 8px}
+.foot img{height:22px;opacity:.9}
+.foot div{font:400 11px/1 var(--sans);letter-spacing:.38em;color:var(--sage);margin-top:12px}
+
 /* capture */
 #cap{padding:0;background:#000;position:fixed;inset:0}
 #cap.on{display:block}
 #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
 #video,#ov{position:absolute;max-width:100%;max-height:100%}
 .mirror{transform:scaleX(-1)}
-#topbar{position:absolute;top:0;left:0;right:0;padding:max(env(safe-area-inset-top),18px) 22px 18px;background:linear-gradient(#000c,#0000);color:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
-#viewlbl{font-size:20px;font-weight:700}
-#msg{position:absolute;left:50%;transform:translateX(-50%);top:16%;max-width:90%;text-align:center;color:#fff;font-size:clamp(30px,5vw,52px);font-weight:800;line-height:1.1;text-shadow:0 2px 14px #000;padding:14px 26px;border-radius:20px;background:#0008}
-#msg.good{background:#1f9d55d9}
-#big{position:absolute;left:50%;top:17%;transform:translateX(-50%);color:#fff;font-size:clamp(90px,18vw,200px);font-weight:900;text-shadow:0 4px 30px #000;pointer-events:none}
-#repl{position:absolute;bottom:max(env(safe-area-inset-bottom),22px);left:0;right:0;text-align:center;color:#fff;font-size:26px;font-weight:700;text-shadow:0 2px 10px #000}
-#rec{display:none;align-items:center;gap:8px;color:#fff;font-weight:700}
-#rec.on{display:flex}#rec i{width:14px;height:14px;border-radius:50%;background:var(--bad);animation:bl 1s infinite}
-@keyframes bl{50%{opacity:.2}}
-#capbtns{position:absolute;bottom:max(env(safe-area-inset-bottom),22px);right:22px;display:flex;gap:10px}
-#capbtns button{background:#fff2;backdrop-filter:blur(8px);min-height:46px;padding:10px 18px}
-/* review */
-.vids{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
-.vids video{width:100%;border-radius:14px;background:#000;max-height:60vh}
-.stat{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;font-size:15px}
-.stat b.bad{color:var(--bad)}.stat b.ok{color:var(--ok)}
+#topbar{position:absolute;top:0;left:0;right:0;padding:max(env(safe-area-inset-top),20px) 26px 34px;background:linear-gradient(rgba(21,36,17,.92),rgba(21,36,17,0));display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+#viewlbl{font:400 26px/1.1 var(--serif);color:var(--white)}
+#sub{color:var(--soft);font-size:15px;margin-top:4px}
+#fps{color:var(--mute);font-size:12px;margin-top:4px}
+#msg{position:absolute;left:50%;transform:translateX(-50%);top:15%;max-width:88%;text-align:center;color:var(--white);font:400 clamp(30px,4.6vw,48px)/1.12 var(--serif);padding:18px 32px;border-radius:6px;background:rgba(21,36,17,.82);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#msg.good{background:rgba(105,134,106,.9);border-color:rgba(249,228,198,.35)}
+#big{position:absolute;left:50%;top:15%;transform:translateX(-50%);font:400 clamp(96px,17vw,190px)/1 var(--display);color:var(--sand);letter-spacing:.01em;text-shadow:0 6px 40px rgba(0,0,0,.55);pointer-events:none}
+#repl{position:absolute;bottom:max(env(safe-area-inset-bottom),26px);left:0;right:0;text-align:center;font:italic 400 28px/1 var(--serif);color:var(--white);text-shadow:0 2px 14px #000}
+#rec{display:none;align-items:center;gap:8px;color:var(--sand);font-size:12px;letter-spacing:.3em}
+#rec.on{display:flex}#rec i{width:10px;height:10px;border-radius:50%;background:var(--focus);animation:bl 1.2s infinite}
+@keyframes bl{50%{opacity:.25}}
+#capbtns{position:absolute;bottom:max(env(safe-area-inset-bottom),22px);right:22px}
+#capbtns button{background:rgba(21,36,17,.7);color:var(--text);border:1px solid var(--line2);min-height:46px;padding:10px 20px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+
 /* report */
-.rep{padding:28px}
-.hero{display:flex;align-items:center;gap:28px;flex-wrap:wrap}
-.ring{width:150px;height:150px;transform:rotate(-90deg)}
-.ring circle{fill:none;stroke-width:11}.ring .trk{stroke:var(--line)}.ring .val{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset 1s ease}
-.score{font-size:84px;font-weight:800;line-height:1;letter-spacing:-.03em}.score small{font-size:26px;color:var(--mute);font-weight:600;margin-left:4px}
-.rating{font-size:22px;font-weight:700;margin:6px 0 2px}
-.cats{margin-top:22px;display:grid;gap:12px}
-.cat .top{display:flex;justify-content:space-between;font-weight:600}.cat .top span:last-child{font-variant-numeric:tabular-nums;color:var(--mute)}
-.bar{height:12px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--accent);border-radius:8px}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 18px}
-.bodymap{width:100%;max-height:420px;display:block;margin:4px auto}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--mute);justify-content:center}.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
-.legend .good{background:#1f9d55}.legend .work{background:#e0a526}.legend .focus{background:#d64545}
-ol.focuslist{padding-left:24px;margin:0 0 12px}ol.focuslist li{margin:0 0 14px;font-size:18px;line-height:1.4}ol.focuslist li b{display:block;font-size:13px;color:var(--mute);font-weight:600;text-transform:none}
-details.card summary{cursor:pointer;font-size:17px}
-.dt{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}.dt td,.dt th{padding:8px 6px;border-top:1px solid var(--line);text-align:left}.dt td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.dt tr.cat td{font-weight:700;background:var(--bg)}
-@media (max-width:600px){.score{font-size:64px}.ring{width:110px;height:110px}}
-@media (prefers-reduced-motion:reduce){#rec i{animation:none}.ring .val{transition:none}}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:34px;align-items:center}
+.ringbox{position:relative;width:210px;height:210px}
+.ring{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:5}.ring .trk{stroke:rgba(236,236,238,.1)}.ring .val{stroke:var(--sand);stroke-linecap:round;transition:stroke-dashoffset 1.4s cubic-bezier(.2,.7,.2,1)}
+.ringnum{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ringnum b{font:400 92px/1 var(--display);color:var(--sand);letter-spacing:.01em;font-weight:400}
+.ringnum span{font:400 11px/1 var(--sans);letter-spacing:.32em;color:var(--mute);margin-top:8px}
+.rating{font:400 clamp(30px,4.4vw,42px)/1.08 var(--serif);color:var(--white);margin:10px 0 12px}
+.cats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 30px;margin-top:30px;padding-top:26px;border-top:1px solid var(--line)}
+.cat .top{display:flex;justify-content:space-between;align-items:baseline}
+.cat .top span:first-child{font:400 19px/1 var(--serif);color:var(--white)}
+.cat .top span:last-child{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px}
+.bar{height:4px;background:rgba(236,236,238,.1);border-radius:4px;overflow:hidden;margin-top:12px}.bar i{display:block;height:100%;background:var(--sand);border-radius:4px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:0 18px}
+.bodymap{width:100%;max-height:430px;display:block;margin:6px auto 10px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--soft);justify-content:center}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:0}
+.legend .good{background:var(--good)}.legend .work{background:var(--work)}.legend .focus{background:var(--focus)}
+ol.focuslist{list-style:none;counter-reset:f;padding:0;margin:0 0 18px}
+ol.focuslist li{counter-increment:f;display:grid;grid-template-columns:34px 1fr;gap:4px;padding:16px 0;border-top:1px solid var(--line);font-size:18px;line-height:1.45;color:var(--text)}
+ol.focuslist li:first-child{border-top:0;padding-top:4px}
+ol.focuslist li::before{content:counter(f,lower-roman) ".";font:italic 400 20px/1.3 var(--serif);color:var(--sand)}
+.note{font-size:13px;color:var(--mute);margin:0}
+details.panel summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font:400 20px/1 var(--serif);color:var(--white)}
+details.panel summary::-webkit-details-marker{display:none}
+details.panel summary::after{content:"+";font:300 26px/1 var(--sans);color:var(--sand)}
+details[open].panel summary::after{content:"–"}
+.dt{width:100%;border-collapse:collapse;margin-top:18px;font-size:15px}
+.dt td,.dt th{padding:10px 6px;border-top:1px solid var(--line);text-align:left;color:var(--soft);font-weight:300}
+.dt th{font-size:11px;letter-spacing:.26em;text-transform:uppercase;color:var(--sage);font-weight:400}
+.dt td.n,.dt th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dt tr.cat td{font:400 17px/1.2 var(--serif);color:var(--sand);padding-top:20px}
+.vids{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+.vids video{width:100%;border-radius:4px;background:#000;max-height:56vh;display:block}
+.vids h3{font:400 13px/1 var(--sans);letter-spacing:.3em;text-transform:uppercase;color:var(--sage);margin:0 0 12px}
+pre{white-space:pre-wrap;font:300 13px/1.5 ui-monospace,Menlo,monospace;color:var(--soft);margin:0 0 14px}
+@media (max-width:640px){.hero{grid-template-columns:1fr;justify-items:start}.ringbox{width:170px;height:170px}.ringnum b{font-size:72px}.cats{grid-template-columns:1fr}.screen{padding-left:20px;padding-right:20px}}
+@media (prefers-reduced-motion:reduce){#rec i{animation:none}.ring .val{transition:none}button{transition:none}}
 </style>
 </head>
 <body>
 
 <section id="home" class="screen on"><div class="wrap">
-  <h1>Revive Movement Score</h1>
-  <p class="mute">Overhead squat assessment: front view, then right side. 3 reps each at a 3‑1‑2 tempo.</p>
-  <div class="card">
-    <label for="client">Client name</label>
-    <input id="client" autocomplete="off" placeholder="First and last name">
-    <div class="row" style="margin-top:16px"><button id="startBtn" disabled>Start assessment</button></div>
-    <div id="load" class="mute">Loading the movement tracker…</div>
+  <div class="brandbar"><img src="brand/revive-mark.png" alt=""><span>REVIVE</span></div>
+
+  <div style="margin:46px 0 30px">
+    <p class="script">every stage of life</p>
+    <div class="eyebrow" style="margin-top:10px">Movement score · overhead squat</div>
+    <h1>how well do <em>you move?</em></h1>
+    <p class="lead">A two‑minute movement screen. Front view, then right side. Three slow reps each, counted out loud.</p>
   </div>
-  <div class="card">
-    <h2 style="margin-top:0">Setup checklist</h2>
+
+  <div class="panel">
+    <label for="client" class="eyebrow">Client name</label>
+    <input id="client" autocomplete="off" placeholder="First and last name">
+    <div class="row" style="margin-top:18px"><button id="startBtn" disabled>Begin assessment</button></div>
+    <div id="load">Preparing the movement tracker…</div>
+  </div>
+
+  <div class="panel">
+    <div class="eyebrow" style="margin-bottom:16px">Before you begin</div>
     <ol class="steps">
-      <li>iPad on the tripod at the taped spot, portrait, at hip height.</li>
-      <li>Client on the foot marks: shoulder width, toes out 15–20°.</li>
-      <li>Fitted clothes, bright even light, shoes off or flat shoes.</li>
-      <li>Volume up — the app counts the tempo out loud.</li>
+      <li>iPad on the tripod at the taped spot, portrait, hip height.</li>
+      <li>Feet on the marks: shoulder width, toes out 15–20°.</li>
+      <li>Fitted clothes, bright even light, bare feet or flat shoes.</li>
+      <li>Volume up. The app counts the tempo out loud.</li>
     </ol>
   </div>
-  <div class="card" id="diag" style="display:none">
-    <h2 style="margin-top:0">Diagnostics</h2>
-    <pre id="diagTxt" style="white-space:pre-wrap;font-size:14px;margin:0 0 12px"></pre>
-    <button class="ghost" id="copyDiag">Copy</button>
+
+  <div class="panel" id="diag" style="display:none">
+    <div class="eyebrow" style="margin-bottom:14px">Diagnostics</div>
+    <pre id="diagTxt"></pre>
+    <button class="chip" id="copyDiag">Copy</button>
   </div>
-  <div class="card">
-    <h2 style="margin-top:0">Settings</h2>
-    <div class="stat"><span>Camera</span><span><button class="ghost" id="camBtn" style="min-height:40px;padding:6px 14px">Front</button></span></div>
-    <div class="stat"><span>Tracking model</span><span><button class="ghost" id="modelBtn" style="min-height:40px;padding:6px 14px">Fast (lite)</button></span></div>
-    <div class="stat"><span>Tracking processor</span><span><button class="ghost" id="delBtn" style="min-height:40px;padding:6px 14px">Auto</button></span></div>
-    <div class="stat"><span>Standard distance <span class="mute" id="calTxt"></span></span><span><button class="ghost" id="calBtn" style="min-height:40px;padding:6px 14px">Set from a person</button></span></div>
-    <div class="stat"><span>Speed test <span class="mute">(tries 4 tracking setups, 20 s)</span></span><span><button class="ghost" id="speedBtn" style="min-height:40px;padding:6px 14px">Run</button></span></div>
-    <p class="mute" style="font-size:14px;margin:8px 0 0">Set the standard distance once: stand on the foot marks, arms down, facing the camera. Every client after that is held to the same distance.</p>
+
+  <div class="panel">
+    <div class="eyebrow" style="margin-bottom:6px">Settings</div>
+    <div class="stat"><span>Camera</span><button class="chip" id="camBtn">Front</button></div>
+    <div class="stat"><span>Tracking model</span><button class="chip" id="modelBtn">Fast (lite)</button></div>
+    <div class="stat"><span>Tracking processor</span><button class="chip" id="delBtn">Auto</button></div>
+    <div class="stat"><span>Speed test <span class="mute">· tries 4 tracking setups, 20 s</span></span><button class="chip" id="speedBtn">Run</button></div>
+    <div class="stat"><span>Standard distance <span class="mute" id="calTxt"></span></span><button class="chip" id="calBtn">Set from a person</button></div>
+    <p class="note" style="margin-top:8px">Set the standard distance once per room: stand on the foot marks, arms down, facing the camera. Every client after that is held to the same distance.</p>
   </div>
+
+  <div class="foot"><img src="brand/revive-mark.png" alt=""><div>MOVE WELL. LIVE FULLY.</div></div>
 </div></section>
 
 <section id="cap" class="screen">
   <div id="stage"><video id="video" playsinline muted autoplay></video><canvas id="ov"></canvas></div>
-  <div id="topbar"><div><div id="viewlbl">Front view</div><div id="sub" style="opacity:.8;font-size:15px"></div><div id="fps" style="opacity:.6;font-size:13px"></div></div><div id="rec"><i></i>REC</div></div>
+  <div id="topbar"><div><div id="viewlbl">Front view</div><div id="sub"></div><div id="fps"></div></div><div id="rec"><i></i>REC</div></div>
   <div id="msg">Starting camera…</div>
   <div id="big"></div>
   <div id="repl"></div>
@@ -118,35 +195,49 @@ details.card summary{cursor:pointer;font-size:17px}
 </section>
 
 <section id="review" class="screen"><div class="wrap">
-  <p class="mute" id="revSub" style="margin:8px 0 0"></p>
-  <h1 id="revTitle">Capture complete</h1>
+  <div class="brandbar"><img src="brand/revive-mark.png" alt=""><span>REVIVE</span></div>
+  <div style="margin:40px 0 8px">
+    <div class="eyebrow" id="revSub"></div>
+    <h1 id="revTitle" style="margin-top:12px">Capture complete</h1>
+  </div>
 
-  <div id="report" class="card rep" style="display:none">
+  <div id="report" class="panel" style="display:none;padding:34px">
     <div class="hero">
-      <svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="ringVal"/></svg>
-      <div class="heroTxt"><div class="score"><span id="scoreNum">–</span><small>/100</small></div><div class="rating" id="rating"></div><div class="mute" style="font-size:15px">Revive Movement Score</div></div>
+      <div class="ringbox">
+        <svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="54" class="trk"/><circle cx="60" cy="60" r="54" class="val" id="ringVal"/></svg>
+        <div class="ringnum"><b id="scoreNum">–</b><span>OF 100</span></div>
+      </div>
+      <div>
+        <div class="eyebrow">Revive movement score</div>
+        <div class="rating" id="rating"></div>
+        <p class="lead" style="font-size:16px">Measured across mobility, stability, posture and symmetry in your overhead squat.</p>
+      </div>
     </div>
     <div class="cats" id="cats"></div>
   </div>
 
   <div id="report2" class="grid2" style="display:none">
-    <div class="card"><h2 style="margin-top:0">Your body map</h2>
-      <svg viewBox="0 0 200 290" class="bodymap" id="bodymap" role="img" aria-label="Body map"></svg>
+    <div class="panel"><div class="eyebrow" style="margin-bottom:10px">Your body map</div>
+      <svg viewBox="0 0 246 300" class="bodymap" id="bodymap" role="img" aria-label="Body map"></svg>
       <div class="legend"><span><i class="good"></i>Moving well</span><span><i class="work"></i>Room to improve</span><span><i class="focus"></i>Focus area</span></div>
     </div>
-    <div class="card"><h2 style="margin-top:0">Your top focus areas</h2>
+    <div class="panel"><div class="eyebrow" style="margin-bottom:14px">Where we begin</div>
+      <h2>your top <em>focus areas.</em></h2>
       <ol class="focuslist" id="focusList"></ol>
-      <p class="mute" style="font-size:14px">This is a movement screen, not a medical assessment. Your coach will build these into your program.</p>
+      <p class="note">A movement screen, not a medical assessment. Your coach builds these into your program.</p>
     </div>
   </div>
 
-  <details class="card" id="detailsBox" style="display:none"><summary><b>Full details</b> <span class="mute">(coach view)</span></summary><div id="details"></div></details>
+  <details class="panel" id="detailsBox" style="display:none"><summary>Full details <span class="mute" style="font:300 14px var(--sans);margin-left:auto;margin-right:14px">coach view</span></summary><div id="details"></div></details>
 
-  <div class="vids">
-    <div><h2>Front</h2><video id="vFront" controls playsinline></video><div id="qFront"></div><button class="ghost" style="width:100%;margin-top:10px" id="redoFront">Redo front view</button></div>
-    <div><h2>Right side</h2><video id="vSide" controls playsinline></video><div id="qSide"></div><button class="ghost" style="width:100%;margin-top:10px" id="redoSide">Redo side view</button></div>
+  <div class="panel">
+    <div class="vids">
+      <div><h3>Front</h3><video id="vFront" controls playsinline></video><div id="qFront"></div><button class="ghost" style="width:100%;margin-top:12px" id="redoFront">Redo front view</button></div>
+      <div><h3>Right side</h3><video id="vSide" controls playsinline></video><div id="qSide"></div><button class="ghost" style="width:100%;margin-top:12px" id="redoSide">Redo side view</button></div>
+    </div>
   </div>
   <div class="row" style="margin:22px 0"><button id="exportBtn">Export capture</button><button class="ghost" id="newBtn">New client</button></div>
+  <div class="foot"><img src="brand/revive-mark.png" alt=""><div>MOVE WELL. LIVE FULLY.</div></div>
 </div></section>
 
 <script type="module" src="app.js"></script>
