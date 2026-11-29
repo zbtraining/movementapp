@@ -2,7 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.1';
+const VERSION = 'capture-1.2';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -55,13 +55,14 @@ function say(text) {
 }
 
 // ---------- pose tracker ----------
-let landmarker = null;
+let landmarker = null, delegateUsed = '';
+S.model = store.get('model', 'lite');   // 'lite' = fast live tracking; 'full' = more accurate, heavier
 async function loadTracker() {
   const files = await FilesetResolver.forVisionTasks('./vendor/wasm');
-  const opts = d => ({ baseOptions: { modelAssetPath: './models/pose_landmarker_full.task', delegate: d }, runningMode: 'VIDEO', numPoses: 1,
+  const opts = d => ({ baseOptions: { modelAssetPath: `./models/pose_landmarker_${S.model}.task`, delegate: d }, runningMode: 'VIDEO', numPoses: 1,
     minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
-  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); }
-  catch (e) { console.warn('GPU failed, using CPU', e); landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); }
+  try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); delegateUsed = 'GPU'; }
+  catch (e) { console.warn('GPU failed, using CPU', e); landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); delegateUsed = 'CPU'; }
 }
 
 // ---------- geometry helpers (normalized image coords, y down) ----------
@@ -103,7 +104,7 @@ let onFrame = null; // per-frame hook used by the capture state machine
 
 async function openCamera() {
   stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-    video: { facingMode: S.facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
+    video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
   video.srcObject = stream; await video.play();
   const m = S.facing === 'user'; video.classList.toggle('mirror', m); ov.classList.toggle('mirror', m);
 }
@@ -111,7 +112,9 @@ function closeCamera() { running = false; if (stream) stream.getTracks().forEach
 
 function fitOverlay() {
   const r = video.getBoundingClientRect();
-  if (ov.width !== video.videoWidth) { ov.width = video.videoWidth; ov.height = video.videoHeight; }
+  const k = Math.min(1, 720 / Math.max(video.videoWidth, 1));
+  const w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
+  if (ov.width !== w || ov.height !== h) { ov.width = w; ov.height = h; }
   ov.style.width = r.width + 'px'; ov.style.height = r.height + 'px';
 }
 const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28],[27,29],[29,31],[27,31],[28,30],[30,32],[28,32]];
@@ -125,10 +128,19 @@ function draw(lm, good) {
   for (let i = 11; i < 33; i++) if (lm[i].visibility > .3) { ctx.beginPath(); ctx.arc(lm[i].x * W, lm[i].y * H, lw * 1.3, 0, 7); ctx.fill(); }
 }
 
+const small = document.createElement('canvas'), sctx = small.getContext('2d');
+let fpsT = [], fpsShown = 0;
 function processFrame() {
   const ts = performance.now();
+  // feed the tracker a small copy of the frame (max 640 px): same landmarks, far less work
+  const k = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+  const w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
+  if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+  sctx.drawImage(video, 0, 0, w, h);
+  fpsT.push(ts); while (fpsT.length && ts - fpsT[0] > 1000) fpsT.shift();
+  if (ts - fpsShown > 500) { fpsShown = ts; $('fps').textContent = `${fpsT.length} fps · ${S.model} · ${delegateUsed}`; }
   try {
-    landmarker.detectForVideo(video, ts, res => {
+    landmarker.detectForVideo(small, ts, res => {
       cur = res.landmarks && res.landmarks[0] ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })) : null;
       curWorld = res.worldLandmarks && res.worldLandmarks[0] ? res.worldLandmarks[0].map(p => [p.x, p.y, p.z]) : null;
     });
@@ -298,6 +310,7 @@ async function calibrate() {
 function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
 function renderSettings() {
   $('camBtn').textContent = S.facing === 'user' ? 'Front (client sees screen)' : 'Back';
+  $('modelBtn').textContent = S.model === 'lite' ? 'Fast (lite)' : 'Accurate (full)';
   $('calTxt').textContent = `· body fills ${(S.target * 100).toFixed(0)}% of frame height`;
 }
 $('client').addEventListener('input', () => { $('startBtn').disabled = !landmarker || !$('client').value.trim(); });
@@ -308,11 +321,12 @@ $('cancelBtn').onclick = () => { onFrame = null; if (session && session.cancel) 
 $('exportBtn').onclick = exportCapture;
 $('newBtn').onclick = () => { session = null; $('client').value = ''; $('startBtn').disabled = true; show('home'); };
 $('camBtn').onclick = () => { S.facing = S.facing === 'user' ? 'environment' : 'user'; store.set('facing', S.facing); renderSettings(); };
+$('modelBtn').onclick = () => { S.model = S.model === 'lite' ? 'full' : 'lite'; store.set('model', S.model); location.reload(); };
 $('calBtn').onclick = () => { if (landmarker) calibrate(); };
 renderSettings();
 
 loadTracker().then(() => {
-  $('load').textContent = 'Tracker ready.'; $('startBtn').disabled = !$('client').value.trim();
+  $('load').textContent = `Tracker ready (${S.model} model, ${delegateUsed}).`; $('startBtn').disabled = !$('client').value.trim();
 }).catch(e => { $('load').textContent = 'Could not load the tracker: ' + e.message; console.error(e); });
 
 // test hook (used only by automated checks)
