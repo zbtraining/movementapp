@@ -51,7 +51,25 @@ ol.steps{padding-left:22px;margin:8px 0}ol.steps li{margin:6px 0}
 .vids video{width:100%;border-radius:14px;background:#000;max-height:60vh}
 .stat{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:8px 0;font-size:15px}
 .stat b.bad{color:var(--bad)}.stat b.ok{color:var(--ok)}
-@media (prefers-reduced-motion:reduce){#rec i{animation:none}}
+/* report */
+.rep{padding:28px}
+.hero{display:flex;align-items:center;gap:28px;flex-wrap:wrap}
+.ring{width:150px;height:150px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:11}.ring .trk{stroke:var(--line)}.ring .val{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset 1s ease}
+.score{font-size:84px;font-weight:800;line-height:1;letter-spacing:-.03em}.score small{font-size:26px;color:var(--mute);font-weight:600;margin-left:4px}
+.rating{font-size:22px;font-weight:700;margin:6px 0 2px}
+.cats{margin-top:22px;display:grid;gap:12px}
+.cat .top{display:flex;justify-content:space-between;font-weight:600}.cat .top span:last-child{font-variant-numeric:tabular-nums;color:var(--mute)}
+.bar{height:12px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--accent);border-radius:8px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 18px}
+.bodymap{width:100%;max-height:420px;display:block;margin:4px auto}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--mute);justify-content:center}.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.legend .good{background:#1f9d55}.legend .work{background:#e0a526}.legend .focus{background:#d64545}
+ol.focuslist{padding-left:24px;margin:0 0 12px}ol.focuslist li{margin:0 0 14px;font-size:18px;line-height:1.4}ol.focuslist li b{display:block;font-size:13px;color:var(--mute);font-weight:600;text-transform:none}
+details.card summary{cursor:pointer;font-size:17px}
+.dt{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}.dt td,.dt th{padding:8px 6px;border-top:1px solid var(--line);text-align:left}.dt td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.dt tr.cat td{font-weight:700;background:var(--bg)}
+@media (max-width:600px){.score{font-size:64px}.ring{width:110px;height:110px}}
+@media (prefers-reduced-motion:reduce){#rec i{animation:none}.ring .val{transition:none}}
 </style>
 </head>
 <body>
@@ -100,17 +118,35 @@ ol.steps{padding-left:22px;margin:8px 0}ol.steps li{margin:6px 0}
 </section>
 
 <section id="review" class="screen"><div class="wrap">
+  <p class="mute" id="revSub" style="margin:8px 0 0"></p>
   <h1 id="revTitle">Capture complete</h1>
-  <p class="mute" id="revSub"></p>
+
+  <div id="report" class="card rep" style="display:none">
+    <div class="hero">
+      <svg viewBox="0 0 120 120" class="ring" aria-hidden="true"><circle cx="60" cy="60" r="52" class="trk"/><circle cx="60" cy="60" r="52" class="val" id="ringVal"/></svg>
+      <div class="heroTxt"><div class="score"><span id="scoreNum">–</span><small>/100</small></div><div class="rating" id="rating"></div><div class="mute" style="font-size:15px">Revive Movement Score</div></div>
+    </div>
+    <div class="cats" id="cats"></div>
+  </div>
+
+  <div id="report2" class="grid2" style="display:none">
+    <div class="card"><h2 style="margin-top:0">Your body map</h2>
+      <svg viewBox="0 0 200 290" class="bodymap" id="bodymap" role="img" aria-label="Body map"></svg>
+      <div class="legend"><span><i class="good"></i>Moving well</span><span><i class="work"></i>Room to improve</span><span><i class="focus"></i>Focus area</span></div>
+    </div>
+    <div class="card"><h2 style="margin-top:0">Your top focus areas</h2>
+      <ol class="focuslist" id="focusList"></ol>
+      <p class="mute" style="font-size:14px">This is a movement screen, not a medical assessment. Your coach will build these into your program.</p>
+    </div>
+  </div>
+
+  <details class="card" id="detailsBox" style="display:none"><summary><b>Full details</b> <span class="mute">(coach view)</span></summary><div id="details"></div></details>
+
   <div class="vids">
     <div><h2>Front</h2><video id="vFront" controls playsinline></video><div id="qFront"></div><button class="ghost" style="width:100%;margin-top:10px" id="redoFront">Redo front view</button></div>
     <div><h2>Right side</h2><video id="vSide" controls playsinline></video><div id="qSide"></div><button class="ghost" style="width:100%;margin-top:10px" id="redoSide">Redo side view</button></div>
   </div>
-  <div class="card">
-    <h2 style="margin-top:0">Score</h2>
-    <p class="mute">Scoring and the body‑map report come in stage 2. For now, export this capture so it can be checked against the rubric.</p>
-    <div class="row"><button id="exportBtn">Export capture</button><button class="ghost" id="newBtn">New client</button></div>
-  </div>
+  <div class="row" style="margin:22px 0"><button id="exportBtn">Export capture</button><button class="ghost" id="newBtn">New client</button></div>
 </div></section>
 
 <script type="module" src="app.js"></script>

@@ -19,9 +19,9 @@ Overhead squat, front view then right side view. Every checkpoint is scored on a
 ## Stability (25)
 | Checkpoint | Points | Full | Zero |
 |---|---|---|---|
-| Bottom pause shaking | 10 | reference baseline | clearly shaky (to calibrate) |
+| Bottom pause shaking (tracked points' wobble, % of height) | 10 | ≤ 0.6% (reference ≈ 0.1–0.4%) | ≥ 2.0% (provisional, tune with real clients) |
 | Bottom pause drift (centre of gravity vs. mid-foot) | 10 | within 10% of foot length | 50% (heels or toes) |
-| Whole-rep control | 5 | reference baseline | to calibrate |
+| Whole-rep control (same measure over the whole rep) | 5 | ≤ 0.6% | ≥ 2.0% (provisional) |
 
 ## Posture (25)
 | Checkpoint | Points | Full | Zero |
@@ -46,7 +46,15 @@ Overhead squat, front view then right side view. Every checkpoint is scored on a
 - Core/trunk: lean not holding, shaking or drift in the bottom pause.
 - Shoulders: arms falling forward, uneven arms, shoulder line tilting.
 
+## How it's measured (v1.2 engine)
+- Reps are found from the hip path in each view; every checkpoint is averaged over the reps found.
+- Feet are taken from the standing frames just before each rep (they stay planted, and the tracker loses them at depth).
+- Knee tracking is judged only in the lower half of each rep.
+- Body map: a region is green if it loses under 15% of its points, yellow under 40%, red above. Knees are coloured per side. Heel lift turns ankles yellow at least.
+- Top focus areas: the three checkpoints with the biggest point losses (at least 0.8 points).
+
 ## Change log
 - v1.0: first draft.
 - v1.1: arms in a V; hinge = lean and knee bend together, peak 20–25°; trunk hold measured after the peak.
 - v1.2: wrists removed from the starting stack (arms scored once, under Arms overhead); hip and shoulder tilt measured relative to the client's standing start, so camera tilt does not cost points.
+- v1.2 engine: stability thresholds set provisionally (0.6% full, 2.0% zero); feet fixed from standing frames; knee tracking judged while squatting.

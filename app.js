@@ -1,8 +1,9 @@
 // Revive Movement Score — stage 1: capture
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
+import { scoreAssessment } from './scoring.js';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.6';
+const VERSION = '2.0';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -310,6 +311,49 @@ function renderReview() {
     if (v) { const u = URL.createObjectURL(v.blob); urls.push(u); $(el).src = u; } else $(el).removeAttribute('src');
     $(q).innerHTML = v ? quality(v) : '<p class="mute">Not captured yet.</p>';
   }
+  renderReport();
+}
+
+// ---------- client-facing report ----------
+const esc = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const COL = { good: '#1f9d55', work: '#e0a526', focus: '#d64545' };
+function rating(n) { return n >= 85 ? 'Moving well' : n >= 70 ? 'Solid base, room to improve' : n >= 50 ? 'Clear areas to work on' : 'Lots of room to gain'; }
+function renderReport() {
+  const ok = session.views.front && session.views.side;
+  for (const id of ['report', 'report2', 'detailsBox']) $(id).style.display = ok ? '' : 'none';
+  if (!ok) { session.score = null; return; }
+  let r;
+  try { r = scoreAssessment(session.views); } catch (e) { reportError('scoring: ' + e.message); return; }
+  session.score = r;
+  if (!r.reps.front || !r.reps.side) {
+    $('scoreNum').textContent = '–'; $('rating').textContent = `Couldn't find the squats in the ${!r.reps.front ? 'front' : 'side'} view — please redo it.`;
+    $('cats').innerHTML = ''; $('report2').style.display = 'none'; $('detailsBox').style.display = 'none'; return;
+  }
+  $('scoreNum').textContent = r.total; $('rating').textContent = rating(r.total);
+  const C = 2 * Math.PI * 52, ring = $('ringVal');
+  ring.style.strokeDasharray = C; ring.style.strokeDashoffset = C; requestAnimationFrame(() => requestAnimationFrame(() => ring.style.strokeDashoffset = C * (1 - r.total / 100)));
+  $('cats').innerHTML = ['Mobility', 'Stability', 'Posture', 'Symmetry'].map(k => { const c = r.cats[k];
+    return `<div class="cat"><div class="top"><span>${k}</span><span>${c.pts.toFixed(0)} / ${c.max}</span></div><div class="bar"><i style="width:${(c.pts / c.max * 100).toFixed(1)}%"></i></div></div>`; }).join('');
+  $('bodymap').innerHTML = bodyMap(r);
+  $('focusList').innerHTML = r.focus.length ? r.focus.map(f => `<li>${esc(f.text)}</li>`).join('') : '<li>No major issues found — keep moving like this.</li>';
+  let lastCat = '';
+  $('details').innerHTML = '<table class="dt"><tr><th>Checkpoint</th><th class="n">Measured</th><th class="n">Points</th></tr>' + r.checkpoints.map(c => {
+    const head = c.cat !== lastCat ? `<tr class="cat"><td colspan="3">${c.cat} · ${r.cats[c.cat].pts.toFixed(1)} / ${r.cats[c.cat].max}</td></tr>` : ''; lastCat = c.cat;
+    return head + `<tr><td>${esc(c.label)}${c.note ? ` <span class="mute">(${esc(c.note)})</span>` : ''}</td><td class="n">${c.measured ? c.value.toFixed(1) : '–'} <span class="mute">${esc(c.unit)}</span></td><td class="n">${c.pts.toFixed(1)} / ${c.max}</td></tr>`;
+  }).join('') + `</table><p class="mute" style="font-size:13px">Rubric v${r.rubric} · reps found: front ${r.reps.front}, side ${r.reps.side}</p>`;
+}
+// front-facing figure, arms in a V. Client's left side is drawn on the viewer's right (mirror of the client).
+function bodyMap(r) {
+  const st = k => COL[(r.regions[k] || {}).status || 'good'];
+  const kL = COL[r.kneeSide.L], kR = COL[r.kneeSide.R];
+  const P = { head: [100, 38], shR: [76, 80], shL: [124, 80], hdR: [44, 16], hdL: [156, 16], core: [100, 116], hipR: [86, 156], hipL: [114, 156], knR: [80, 212], knL: [120, 212], anR: [82, 266], anL: [118, 266] };
+  const line = (a, b) => `<line x1="${P[a][0]}" y1="${P[a][1]}" x2="${P[b][0]}" y2="${P[b][1]}"/>`;
+  const dot = (p, c, rad = 9) => `<circle cx="${P[p][0]}" cy="${P[p][1]}" r="${rad}" fill="${c}" stroke="#fff" stroke-width="3"/>`;
+  return `<g stroke="#b9b4aa" stroke-width="9" stroke-linecap="round" fill="none">${line('shR', 'hdR')}${line('shL', 'hdL')}${line('shR', 'shL')}${line('shR', 'hipR')}${line('shL', 'hipL')}${line('hipR', 'hipL')}${line('hipR', 'knR')}${line('knR', 'anR')}${line('hipL', 'knL')}${line('knL', 'anL')}</g>
+    <circle cx="100" cy="40" r="17" fill="#b9b4aa"/>
+    ${dot('shR', st('shoulders'))}${dot('shL', st('shoulders'))}${dot('core', st('core'), 12)}${dot('hipR', st('hips'))}${dot('hipL', st('hips'))}${dot('knR', kR)}${dot('knL', kL)}${dot('anR', st('ankles'))}${dot('anL', st('ankles'))}
+    <g font-size="11" fill="#5d636b" font-family="inherit"><text x="20" y="286">R</text><text x="174" y="286">L</text>
+    <text x="146" y="96">Shoulders</text><text x="150" y="120">Core</text><text x="150" y="160">Hips</text><text x="150" y="216">Knees</text><text x="150" y="270">Ankles</text></g>`;
 }
 function download(blob, name) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
@@ -319,7 +363,8 @@ function exportCapture() {
   const slug = (session.client || 'client').trim().replace(/[^a-z0-9]+/gi, '-').toLowerCase();
   const stamp = session.date.slice(0, 16).replace(/[:T]/g, '-');
   const data = { app: VERSION, client: session.client, date: session.date, settings: { facing: S.facing, target: S.target },
-    device: navigator.userAgent, views: {} };
+    device: navigator.userAgent, score: session.score ? { total: session.score.total, cats: session.score.cats, focus: session.score.focus, regions: session.score.regions,
+      checkpoints: session.score.checkpoints.map(({ key, pts, max, value, note }) => ({ key, pts, max, value, note })) } : null, views: {} };
   for (const [k, v] of Object.entries(session.views)) if (v) {
     const { blob, ...rest } = v; data.views[k] = rest;
     download(v.blob, `${slug}_${stamp}_${k}.${v.mime.includes('mp4') ? 'mp4' : 'webm'}`);
