@@ -2,7 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.2';
+const VERSION = 'capture-1.3';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -131,7 +131,7 @@ function draw(lm, good) {
 const small = document.createElement('canvas'), sctx = small.getContext('2d');
 let fpsT = [], fpsShown = 0;
 function processFrame() {
-  const ts = performance.now();
+  const ts = performance.now(); lastProc = ts;
   // feed the tracker a small copy of the frame (max 640 px): same landmarks, far less work
   const k = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
   const w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
@@ -149,6 +149,18 @@ function processFrame() {
 }
 // Track each new camera frame exactly once (requestVideoFrameCallback where supported, e.g. iPad Safari 15.4+)
 const HAS_RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
+// iPad Safari can pause the live camera element when the voice count plays: resume it straight away
+video.addEventListener('pause', () => { if (running) video.play().catch(() => {}); });
+let lastProc = 0, watchdog = null;
+function startWatchdog() {
+  clearInterval(watchdog);
+  watchdog = setInterval(() => {
+    if (!running) { clearInterval(watchdog); return; }
+    if (video.paused) video.play().catch(() => {});
+    // if frame callbacks stall, keep tracking from a timer
+    if (performance.now() - lastProc > 250 && video.readyState >= 2) processFrame();
+  }, 100);
+}
 function loop() {
   if (!running) return;
   if (HAS_RVFC) {
@@ -186,7 +198,7 @@ function captureView(view) {
     ui.big(''); ui.rep(''); ui.rec(false);
     say(view === 'front' ? 'Face the camera and raise your arms into a V' : 'Turn to your left, and raise your arms into a V');
     let okSince = 0, phase = 'position', rec = null, chunks = [], t0 = 0, tl = null, ti = 0, frames = [], markers = [], curPhase = 'countdown', curRep = 0;
-    session.cancel = () => { onFrame = null; if (rec && rec.state !== 'inactive') rec.stop(); reject(new Error('cancel')); };
+    session.cancel = () => { done = true; clearInterval(clock); onFrame = null; if (rec && rec.state !== 'inactive') rec.stop(); reject(new Error('cancel')); };
 
     onFrame = (ts) => {
       const lm = cur;
@@ -201,6 +213,11 @@ function captureView(view) {
       const t = ts - t0;
       frames.push([Math.round(t), lm ? lm.map(p => [+p.x.toFixed(4), +p.y.toFixed(4), +p.z.toFixed(4), +p.visibility.toFixed(3)]) : null,
         curWorld ? curWorld.map(p => p.map(v => +v.toFixed(4))) : null]);
+    };
+    // tempo clock: runs on its own timer so the count never stalls, even if camera frames pause
+    function tick() {
+      if (phase !== 'recording' || done) return;
+      const t = performance.now() - t0;
       while (ti < tl.length && t >= tl[ti].at) {
         const e = tl[ti++];
         if (e.end) { finish(); return; }
@@ -209,7 +226,8 @@ function captureView(view) {
         if (e.phase) { curPhase = e.phase; curRep = e.rep; markers.push({ t: Math.round(e.at), rep: e.rep, phase: e.phase });
           ui.rep(e.phase === 'stand' ? '' : `Rep ${e.rep} of ${REPS}`); }
       }
-    };
+    }
+    let done = false, clock = null;
 
     function start(ts) {
       phase = 'recording'; ui.msg(''); ui.rec(true);
@@ -219,9 +237,10 @@ function captureView(view) {
       rec.ondataavailable = e => e.data.size && chunks.push(e.data);
       rec.start(500);
       t0 = ts; tl = buildTimeline(); ti = 0;
+      clock = setInterval(tick, 40);
     }
     function finish() {
-      onFrame = null; ui.rec(false); ui.big(''); ui.rep('');
+      done = true; clearInterval(clock); onFrame = null; ui.rec(false); ui.big(''); ui.rep('');
       rec.onstop = () => {
         const blob = new Blob(chunks, { type: rec.mimeType || 'video/mp4' });
         resolve({ view, blob, mime: blob.type, frames, markers,
@@ -235,7 +254,7 @@ function captureView(view) {
 async function runCapture(views) {
   show('cap'); ui.msg('Starting camera…');
   try { await openCamera(); } catch (e) { ui.msg('Camera blocked — allow camera access in Safari settings'); return; }
-  running = true; lastVT = -1; loop();
+  running = true; lastVT = -1; loop(); startWatchdog();
   try {
     for (const v of views) {
       session.views[v] = await captureView(v);
@@ -286,7 +305,7 @@ async function calibrate() {
   unlockAudio(); show('cap'); $('viewlbl').textContent = 'Set standard distance'; $('sub').textContent = 'Stand on the foot marks, arms down, face the camera';
   ui.big(''); ui.rep('');
   try { await openCamera(); } catch { ui.msg('Camera blocked'); return; }
-  running = true; lastVT = -1; loop();
+  running = true; lastVT = -1; loop(); startWatchdog();
   const sizes = [];
   await new Promise((resolve, reject) => {
     session = { cancel: () => { onFrame = null; reject(new Error('cancel')); } };
