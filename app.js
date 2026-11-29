@@ -2,7 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.4';
+const VERSION = 'capture-1.5';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -60,12 +60,12 @@ S.model = store.get('model', 'lite');   // 'lite' = fast live tracking; 'full' =
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 S.delegate = store.get('delegate', 'auto');   // auto = CPU on iPad/iPhone (Safari's GPU path freezes), GPU elsewhere
 let files = null, switching = false, errCount = 0, lastErr = '', sameCount = 0, prevKey = '';
-async function createTracker(d) {
+async function createTracker(d, exact = false) {
   const opts = d => ({ baseOptions: { modelAssetPath: `./models/pose_landmarker_${S.model}.task`, delegate: d }, runningMode: 'VIDEO', numPoses: 1,
     minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
   if (d === 'GPU') {
     try { landmarker = await PoseLandmarker.createFromOptions(files, opts('GPU')); delegateUsed = 'GPU'; return; }
-    catch (e) { console.warn('GPU failed, using CPU', e); }
+    catch (e) { if (exact) throw e; console.warn('GPU failed, using CPU', e); }
   }
   landmarker = await PoseLandmarker.createFromOptions(files, opts('CPU')); delegateUsed = 'CPU';
 }
@@ -146,30 +146,38 @@ function draw(lm, good) {
 }
 
 const small = document.createElement('canvas'), sctx = small.getContext('2d');
+S.input = store.get('input', 'canvas');   // 'canvas' = shrunk copy of the frame; 'video' = full camera frame
+S.inSize = store.get('inSize', 384);      // longest side of the shrunk copy, px
+let stats = { calls: 0, unique: 0, errs: 0, last: '' }, noFallback = false;
 let fpsT = [], fpsShown = 0;
 function processFrame() {
   const ts = performance.now(); lastProc = ts;
   if (!landmarker || switching) { if (onFrame) onFrame(ts); return; }
   // feed the tracker a small copy of the frame (max 640 px): same landmarks, far less work
-  const k = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-  const w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
-  if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
-  sctx.drawImage(video, 0, 0, w, h);
+  let src = video;
+  if (S.input === 'canvas') {
+    const k = Math.min(1, S.inSize / Math.max(video.videoWidth, video.videoHeight));
+    const w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
+    if (small.width !== w || small.height !== h) { small.width = w; small.height = h; }
+    sctx.drawImage(video, 0, 0, w, h); src = small;
+  }
+  stats.calls++;
   fpsT.push(ts); while (fpsT.length && ts - fpsT[0] > 1000) fpsT.shift();
   if (ts - fpsShown > 500) { fpsShown = ts; $('fps').textContent = `${fpsT.length} fps · ${S.model} · ${delegateUsed}${lastErr ? ' · ' + lastErr : ''}`; }
   try {
-    landmarker.detectForVideo(small, ts, res => {
+    landmarker.detectForVideo(src, ts, res => {
       cur = res.landmarks && res.landmarks[0] ? res.landmarks[0].map(p => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })) : null;
       curWorld = res.worldLandmarks && res.worldLandmarks[0] ? res.worldLandmarks[0].map(p => [p.x, p.y, p.z]) : null;
     });
     errCount = 0;
     // frozen-result check: identical landmarks for ~1.5 s while the camera keeps running
     const key = cur ? cur[0].x.toFixed(5) + cur[0].y.toFixed(5) + cur[24].y.toFixed(5) : '';
+    if (key && key !== prevKey) stats.unique++;
     sameCount = key && key === prevKey ? sameCount + 1 : 0; prevKey = key;
-    if (sameCount > 45 && delegateUsed === 'GPU') fallbackToCPU('frozen results');
+    if (!noFallback && sameCount > 45 && delegateUsed === 'GPU') fallbackToCPU('frozen results');
   } catch (e) {
-    console.warn(e); errCount++; lastErr = String(e && e.message || e).slice(0, 60);
-    if (errCount >= 3 && delegateUsed === 'GPU') fallbackToCPU('errors');
+    console.warn(e); errCount++; stats.errs++; lastErr = String(e && e.message || e).slice(0, 60); stats.last = lastErr;
+    if (!noFallback && errCount >= 3 && delegateUsed === 'GPU') fallbackToCPU('errors');
   }
   if (onFrame) onFrame(ts);
 }
@@ -335,8 +343,11 @@ async function calibrate() {
   const sizes = [];
   await new Promise((resolve, reject) => {
     session = { cancel: () => { onFrame = null; reject(new Error('cancel')); } };
+    let lastKey = '';
     onFrame = () => {
-      const lm = cur, okBody = lm && [0, 27, 28, 29, 30].every(i => vis(lm[i])) && sideScore(lm) > 0.12;
+      const lm = cur; const k = lm ? lm[0].x.toFixed(4) + lm[0].y.toFixed(4) : '';
+      if (k === lastKey) return; lastKey = k;
+      const okBody = lm && [0, 27, 28, 29, 30].every(i => vis(lm[i])) && sideScore(lm) > 0.12;
       draw(lm, okBody);
       if (!okBody) { ui.msg('Whole body in view, facing the camera'); sizes.length = 0; return; }
       sizes.push(bodySize(lm)); ui.msg(`Hold still… ${Math.min(100, Math.round(sizes.length / 60 * 100))}%`, true);
@@ -344,17 +355,67 @@ async function calibrate() {
     };
   }).catch(() => {});
   closeCamera();
-  if (sizes.length >= 60) {
-    sizes.sort((a, b) => a - b); S.target = +sizes[30].toFixed(3); store.set('target', S.target);
-    say('Standard distance saved');
-  }
+  try {
+    if (sizes.length >= 60) {
+      sizes.sort((a, b) => a - b); S.target = +sizes[30].toFixed(3); store.set('target', S.target);
+      say('Standard distance saved');
+    }
+  } catch (e) { reportError('calibration: ' + e.message); }
   renderSettings(); show('home');
 }
+
+// ---------- speed test: tries each tracking setup for 4 s and reports real tracking speed ----------
+const CONFIGS = [
+  { label: 'GPU · full frame', d: 'GPU', input: 'video', size: 0 },
+  { label: 'GPU · 384 px', d: 'GPU', input: 'canvas', size: 384 },
+  { label: 'CPU · 256 px', d: 'CPU', input: 'canvas', size: 256 },
+  { label: 'CPU · 384 px', d: 'CPU', input: 'canvas', size: 384 },
+];
+async function speedTest() {
+  unlockAudio(); show('cap'); $('viewlbl').textContent = 'Speed test'; $('sub').textContent = 'Stand in view, move your arms slowly';
+  ui.big(''); ui.rep('');
+  try { await openCamera(); } catch { ui.msg('Camera blocked'); return; }
+  const keep = { input: S.input, inSize: S.inSize };
+  noFallback = true; running = true; lastVT = -1; loop(); startWatchdog();
+  onFrame = () => draw(cur, true);
+  const out = [];
+  for (const c of CONFIGS) {
+    ui.msg(`Testing ${c.label}…`);
+    switching = true; try { landmarker && landmarker.close(); } catch {} landmarker = null; cur = null; prevKey = '';
+    try { await createTracker(c.d, true); }
+    catch (e) { out.push(`${c.label}: could not start (${String(e.message || e).slice(0, 50)})`); switching = false; continue; }
+    S.input = c.input; S.inSize = c.size; lastErr = '';
+    await wait(800); stats = { calls: 0, unique: 0, errs: 0, last: '' }; switching = false;
+    await wait(4000);
+    out.push(`${c.label}: ${(stats.unique / 4).toFixed(1)} fps live (${(stats.calls / 4).toFixed(1)} attempts/s)${stats.errs ? `, ${stats.errs} errors: ${stats.last}` : ''}`);
+  }
+  onFrame = null; closeCamera(); noFallback = false;
+  Object.assign(S, keep);
+  const txt = `Speed test ${new Date().toLocaleString()} · ${navigator.userAgent}\n` + out.join('\n');
+  store.set('speedtest', txt);
+  try { landmarker && landmarker.close(); } catch {} landmarker = null;
+  await loadTracker(); renderSettings(); show('home');
+}
+
+// ---------- error capture: show any crash on screen and keep it for next launch ----------
+function reportError(msg) {
+  const t = `${new Date().toLocaleTimeString()} · ${String(msg).slice(0, 200)}`;
+  store.set('lastErr', t);
+  let b = $('errbar'); if (!b) { b = document.createElement('div'); b.id = 'errbar';
+    b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:99;background:#d64545;color:#fff;padding:12px 16px;border-radius:12px;font-size:14px';
+    b.onclick = () => b.remove(); document.body.appendChild(b); }
+  b.textContent = 'Error: ' + t + ' (tap to hide)';
+}
+window.addEventListener('error', e => reportError(e.message + (e.filename ? ` @${e.filename.split('/').pop()}:${e.lineno}` : '')));
+window.addEventListener('unhandledrejection', e => reportError('Promise: ' + (e.reason && (e.reason.message || e.reason))));
 
 // ---------- screens + wiring ----------
 function show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id); }
 function renderSettings() {
   $('camBtn').textContent = S.facing === 'user' ? 'Front (client sees screen)' : 'Back';
+  const st = store.get('speedtest', ''), le = store.get('lastErr', '');
+  $('diag').style.display = st || le ? '' : 'none';
+  $('diagTxt').textContent = [st, le ? 'Last error: ' + le : ''].filter(Boolean).join('\n\n');
   $('delBtn').textContent = S.delegate === 'auto' ? `Auto (${IS_IOS ? 'CPU' : 'GPU'})` : S.delegate;
   $('modelBtn').textContent = S.model === 'lite' ? 'Fast (lite)' : 'Accurate (full)';
   $('calTxt').textContent = `· body fills ${(S.target * 100).toFixed(0)}% of frame height`;
@@ -369,6 +430,8 @@ $('newBtn').onclick = () => { session = null; $('client').value = ''; $('startBt
 $('camBtn').onclick = () => { S.facing = S.facing === 'user' ? 'environment' : 'user'; store.set('facing', S.facing); renderSettings(); };
 $('delBtn').onclick = () => { S.delegate = { auto: 'GPU', GPU: 'CPU', CPU: 'auto' }[S.delegate]; store.set('delegate', S.delegate); location.reload(); };
 $('modelBtn').onclick = () => { S.model = S.model === 'lite' ? 'full' : 'lite'; store.set('model', S.model); location.reload(); };
+$('speedBtn').onclick = () => { if (landmarker) speedTest(); };
+$('copyDiag').onclick = () => { const t = $('diagTxt').textContent; try { navigator.clipboard.writeText(t); $('copyDiag').textContent = 'Copied'; } catch {} };
 $('calBtn').onclick = () => { if (landmarker) calibrate(); };
 renderSettings();
 
