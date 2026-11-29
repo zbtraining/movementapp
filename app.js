@@ -2,7 +2,7 @@
 import { FilesetResolver, PoseLandmarker } from './vendor/vision_bundle.mjs';
 
 const $ = id => document.getElementById(id);
-const VERSION = 'capture-1.5';
+const VERSION = 'capture-1.6';
 
 // ---------- settings (kept on this iPad) ----------
 const store = {
@@ -181,8 +181,6 @@ function processFrame() {
   }
   if (onFrame) onFrame(ts);
 }
-// Track each new camera frame exactly once (requestVideoFrameCallback where supported, e.g. iPad Safari 15.4+)
-const HAS_RVFC = 'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 // iPad Safari can pause the live camera element when the voice count plays: resume it straight away
 video.addEventListener('pause', () => { if (running) video.play().catch(() => {}); });
 let lastProc = 0, watchdog = null;
@@ -191,22 +189,17 @@ function startWatchdog() {
   watchdog = setInterval(() => {
     if (!running) { clearInterval(watchdog); return; }
     if (video.paused) video.play().catch(() => {});
-    // if frame callbacks stall, keep tracking from a timer
+    // if animation frames stall (e.g. screen busy), keep tracking from a timer
     if (performance.now() - lastProc > 250 && video.readyState >= 2) processFrame();
   }, 100);
 }
+// Frame pump: requestAnimationFrame, capped at ~33 tracker runs per second.
+// (requestVideoFrameCallback does not fire for live camera video in iPad Safari, so it is not used.)
 function loop() {
   if (!running) return;
-  if (HAS_RVFC) {
-    video.requestVideoFrameCallback((now, meta) => {
-      if (!running) return;
-      if (meta.mediaTime !== lastVT) { lastVT = meta.mediaTime; processFrame(); }
-      loop();
-    });
-  } else {
-    if (video.readyState >= 2 && video.currentTime !== lastVT) { lastVT = video.currentTime; processFrame(); }
-    requestAnimationFrame(loop);
-  }
+  const now = performance.now();
+  if (video.readyState >= 2 && now - lastProc >= 30) processFrame();
+  requestAnimationFrame(loop);
 }
 
 // ---------- capture state machine ----------
